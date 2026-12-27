@@ -64,6 +64,9 @@ it also blocks backend shortcut queries to prevent share target profiling.
     - Intent Resolver (`com.android.intentresolver`)
     - Android System Intelligence (`com.google.android.as`)
 
+   **ColorOS**
+    - Gallery (`com.coloros.gallery3d`), which has its own share page
+
    **Android 11-12**
     - System Framework (`android`)
     - Android System Intelligence (`com.google.android.as`)
@@ -119,8 +122,9 @@ and are currently unsupported.
 <summary>Quick Share still appears when sharing from app X</summary>
 
 Some apps (e.g. Firefox) implement their own custom share sheet instead of using Android's native
-one. CleanShare can only hook the system share sheet (`com.android.intentresolver`). If an app
-rolls its own, there's nothing the module can do about it.
+one. CleanShare hooks the system share sheet (`com.android.intentresolver`) and the ColorOS Gallery
+share page (`com.coloros.gallery3d`). If another app rolls its own, there's nothing the module can
+do about it.
 
 </details>
 

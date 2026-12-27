@@ -112,6 +112,7 @@ import eu.hxreborn.cleanshare.ui.util.RegexEditDialog
 import eu.hxreborn.cleanshare.ui.util.centeredContentWidth
 import eu.hxreborn.cleanshare.ui.util.drawVerticalScrollbar
 import eu.hxreborn.cleanshare.ui.util.shapeForPosition
+import eu.hxreborn.cleanshare.util.COLOROS_GALLERY_PACKAGE
 import eu.hxreborn.cleanshare.util.DEFAULT_SCREENSHOT_PATTERN
 import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
@@ -227,7 +228,8 @@ fun HomeScreen(
                         shareSheetPackage = shareSheetPackage,
                         shareSheetLabel = shareSheetLabel,
                         onRequestScope = {
-                            val wanted = listOfNotNull(shareSheetPackage, SYSTEM_INTELLIGENCE_PACKAGE.takeIf { isInstalled(context, it) })
+                            val optional = listOf(SYSTEM_INTELLIGENCE_PACKAGE, COLOROS_GALLERY_PACKAGE)
+                            val wanted = listOf(shareSheetPackage) + optional.filter { isInstalled(context, it) }
                             actions.onRequestScope(wanted.filterNot { it in (moduleStatus as? ModuleStatus.Active)?.scope.orEmpty() })
                         },
                         modifier = Modifier.padding(vertical = Tokens.SpacingSm),

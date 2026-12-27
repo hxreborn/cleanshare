@@ -19,7 +19,14 @@ internal const val DEFAULT_SCREENSHOT_PATTERN = "[Ss]creenshot[_-]\\d{8}[_-]\\d{
 
 internal const val PER_USER_RANGE = 100_000
 
-internal const val QUICK_SHARE_ACTIVITY = "com.google.android.gms.nearby.sharing.main.MainActivity"
+internal const val COLOROS_GALLERY_PACKAGE = "com.coloros.gallery3d"
+
+internal val QUICK_SHARE_ACTIVITIES =
+    setOf(
+        "com.google.android.gms.nearby.sharing.main.MainActivity",
+        "com.google.android.gms.nearby.sharing.send.SendActivity",
+        "com.google.android.gms.nearby.sharing.ShareSheetActivity",
+    )
 
 internal const val DELETION_PROVIDER_AUTHORITY = "eu.hxreborn.cleanshare.deletion"
 internal const val QUERY_PROVIDER_AUTHORITY = "eu.hxreborn.cleanshare.query"

@@ -18,8 +18,9 @@ import eu.hxreborn.cleanshare.hook.hideQuickShare
 import eu.hxreborn.cleanshare.hook.isAppFiltered
 import eu.hxreborn.cleanshare.hook.loadHookPrefs
 import eu.hxreborn.cleanshare.hook.refreshCrossUserPrefs
+import eu.hxreborn.cleanshare.util.COLOROS_GALLERY_PACKAGE
 import eu.hxreborn.cleanshare.util.PREFS_FILE_NAME
-import eu.hxreborn.cleanshare.util.QUICK_SHARE_ACTIVITY
+import eu.hxreborn.cleanshare.util.QUICK_SHARE_ACTIVITIES
 import eu.hxreborn.cleanshare.util.debugLog
 import eu.hxreborn.cleanshare.util.declaredMethod
 import eu.hxreborn.cleanshare.util.findClass
@@ -60,6 +61,8 @@ private val CHOOSER_GRID_ADAPTER_CLASS_NAMES =
         "com.android.intentresolver.ChooserGridAdapter",
         "com.android.internal.app.ChooserActivity\$ChooserGridAdapter",
     )
+
+private val PACKAGE_MANAGER_CLASS_NAMES = listOf("android.app.ApplicationPackageManager")
 
 private val ROW_COUNT_CALLER_NAMES = listOf("getItemCount", "getItemViewType")
 
@@ -111,11 +114,16 @@ class CleanShareModule : XposedModule() {
                 hookServiceTargetCountFallback(param.classLoader)
                 hookServiceTargetRowCountFallback(param.classLoader)
                 hookScreenshotDelete(param.classLoader)
-                hookTargetFilter(param.classLoader)
+                hookTargetFilter(param.classLoader, "queryIntentActivitiesAsUser")
             }
 
             AIAI_PKG -> {
                 hookShareTargets()
+            }
+
+            COLOROS_GALLERY_PACKAGE -> {
+                hookTargetFilter(param.classLoader, "queryIntentActivities")
+                hookQuickShareResolve(param.classLoader)
             }
         }
     }
@@ -231,16 +239,17 @@ class CleanShareModule : XposedModule() {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun hookTargetFilter(classLoader: ClassLoader) {
+    private fun hookTargetFilter(
+        classLoader: ClassLoader,
+        methodName: String,
+    ) {
         val pmClass =
-            runCatching {
-                classLoader.loadClass("android.app.ApplicationPackageManager")
-            }.getOrNull() ?: run {
+            findClass(classLoader, PACKAGE_MANAGER_CLASS_NAMES) ?: run {
                 log(Log.ERROR, TAG, "hook target-filter failed reason=pm-class-missing")
                 return
             }
 
-        val methods = pmClass.declaredMethods.filter { it.name == "queryIntentActivitiesAsUser" }
+        val methods = pmClass.declaredMethods.filter { it.name == methodName }
         if (methods.isEmpty()) {
             log(Log.ERROR, TAG, "hook target-filter failed reason=no-methods")
             return
@@ -254,7 +263,7 @@ class CleanShareModule : XposedModule() {
                         val result = chain.proceed()
                         val list = result as? MutableList<ResolveInfo> ?: return@intercept result
                         if (hideQuickShare) {
-                            list.removeAll { it.activityInfo?.name == QUICK_SHARE_ACTIVITY }
+                            list.removeAll { it.activityInfo?.name in QUICK_SHARE_ACTIVITIES }
                         }
                         if (filteredApps.isNotEmpty() && isShareIntent(chain.args.firstOrNull())) {
                             list.removeAll { isAppFiltered(it.activityInfo?.packageName) }
@@ -266,6 +275,34 @@ class CleanShareModule : XposedModule() {
                 }.isSuccess
             }
         log(Log.INFO, TAG, "hooked target-filter overloads=$hooked/${methods.size}")
+    }
+
+    private fun hookQuickShareResolve(classLoader: ClassLoader) {
+        val methods =
+            findClass(classLoader, PACKAGE_MANAGER_CLASS_NAMES)
+                ?.declaredMethods
+                ?.filter { it.name == "resolveActivity" }
+                .orEmpty()
+        if (methods.isEmpty()) {
+            log(Log.ERROR, TAG, "hook quick-share-resolve failed reason=no-methods")
+            return
+        }
+
+        val hooked =
+            methods.count { method ->
+                runHookCatching {
+                    method.isAccessible = true
+                    hook(method).intercept { chain ->
+                        val result = chain.proceed()
+                        if (!hideQuickShare) return@intercept result
+                        val activityName = (result as? ResolveInfo)?.activityInfo?.name
+                        result.takeUnless { activityName in QUICK_SHARE_ACTIVITIES }
+                    }
+                }.onFailure {
+                    log(Log.ERROR, TAG, "hook quick-share-resolve overload failed", it)
+                }.isSuccess
+            }
+        log(Log.INFO, TAG, "hooked quick-share-resolve overloads=$hooked/${methods.size}")
     }
 }
 

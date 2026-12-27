@@ -19,8 +19,6 @@ internal const val DEFAULT_SCREENSHOT_PATTERN = "[Ss]creenshot[_-]\\d{8}[_-]\\d{
 
 internal const val PER_USER_RANGE = 100_000
 
-internal const val COLOROS_GALLERY_PACKAGE = "com.coloros.gallery3d"
-
 internal val QUICK_SHARE_ACTIVITIES =
     setOf(
         "com.google.android.gms.nearby.sharing.main.MainActivity",

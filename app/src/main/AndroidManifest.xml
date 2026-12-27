@@ -17,7 +17,6 @@
             <action android:name="android.intent.action.CHOOSER" />
         </intent>
         <package android:name="com.google.android.as" />
-        <package android:name="com.coloros.gallery3d" />
     </queries>
 
     <application

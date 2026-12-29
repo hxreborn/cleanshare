@@ -10,13 +10,16 @@ import android.content.pm.PackageManager
 import android.os.Process
 import android.os.UserHandle
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +41,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Deselect
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
@@ -63,6 +68,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -80,6 +86,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -89,6 +96,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,6 +104,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.hxreborn.cleanshare.R
 import eu.hxreborn.cleanshare.prefs.AppFilterMode
+import eu.hxreborn.cleanshare.prefs.hasAnySelectionForPackage
+import eu.hxreborn.cleanshare.prefs.selectedActivitiesForPackage
+import eu.hxreborn.cleanshare.prefs.toggleActivitySelection
+import eu.hxreborn.cleanshare.prefs.togglePackageSelection
 import eu.hxreborn.cleanshare.ui.component.BackButton
 import eu.hxreborn.cleanshare.ui.component.ChoiceButtonGroup
 import eu.hxreborn.cleanshare.ui.util.centeredContentWidth
@@ -115,10 +127,17 @@ private val IconSize = 40.dp
 private const val SYSTEM_FLAGS = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
 
 @Immutable
+private data class ShareTargetActivity(
+    val name: String,
+    val label: String,
+)
+
+@Immutable
 private data class ShareTargetApp(
     val packageName: String,
     val label: String,
     val isSystem: Boolean,
+    val activities: List<ShareTargetActivity> = emptyList(),
     val user: UserHandle? = null,
 )
 
@@ -132,17 +151,35 @@ private suspend fun loadShareTargets(context: Context): List<ShareTargetApp> =
 
 private fun ownProfileTargets(context: Context): List<ShareTargetApp> {
     val pm = context.packageManager
-    return listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)
-        .flatMap { action ->
-            runCatching {
-                pm.queryIntentActivities(Intent(action).setType("*/*"), PackageManager.MATCH_ALL)
-            }.getOrDefault(emptyList())
-        }.mapNotNull { it.activityInfo?.applicationInfo }
-        .map { info ->
+    val resolved =
+        listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)
+            .flatMap { action ->
+                runCatching {
+                    pm.queryIntentActivities(Intent(action).setType("*/*"), PackageManager.MATCH_ALL)
+                }.getOrDefault(emptyList())
+            }.filter { it.activityInfo?.applicationInfo != null }
+
+    return resolved
+        .groupBy { it.activityInfo.packageName }
+        .map { (pkg, infos) ->
+            val appInfo = infos.first().activityInfo.applicationInfo
+            val appLabel = runCatching { appInfo.loadLabel(pm).toString() }.getOrDefault(pkg)
+            val activities =
+                infos
+                    .distinctBy { it.activityInfo.name }
+                    .map { ri ->
+                        val actName = ri.activityInfo.name
+                        val actLabel =
+                            runCatching { ri.loadLabel(pm).toString() }
+                                .getOrDefault("")
+                                .ifBlank { actName.substringAfterLast('.') }
+                        ShareTargetActivity(name = actName, label = actLabel)
+                    }.sortedWith(compareBy<ShareTargetActivity> { it.label.lowercase() }.thenBy { it.name })
             ShareTargetApp(
-                packageName = info.packageName,
-                label = runCatching { info.loadLabel(pm).toString() }.getOrDefault(info.packageName),
-                isSystem = info.flags and SYSTEM_FLAGS != 0,
+                packageName = pkg,
+                label = appLabel,
+                isSystem = appInfo.flags and SYSTEM_FLAGS != 0,
+                activities = activities,
             )
         }
 }
@@ -287,10 +324,22 @@ fun AppFilterScreen(
             mode = state.appFilterMode,
             selected = state.filteredApps,
             onModeChange = viewModel::setAppFilterMode,
-            onToggle = { pkg, checked ->
+            onTogglePackage = { pkg, checked ->
                 haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                 viewModel.setFilteredApps(
-                    if (checked) state.filteredApps + pkg else state.filteredApps - pkg,
+                    togglePackageSelection(pkg, state.filteredApps, selectWholeApp = checked),
+                )
+            },
+            onToggleActivity = { app, activityName, checked ->
+                haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                viewModel.setFilteredApps(
+                    toggleActivitySelection(
+                        packageName = app.packageName,
+                        activityName = activityName,
+                        allActivityNames = app.activities.map { it.name },
+                        filteredTargets = state.filteredApps,
+                        checked = checked,
+                    ),
                 )
             },
         )
@@ -308,10 +357,12 @@ private fun AppFilterContent(
     mode: AppFilterMode,
     selected: Set<String>,
     onModeChange: (AppFilterMode) -> Unit,
-    onToggle: (String, Boolean) -> Unit,
+    onTogglePackage: (String, Boolean) -> Unit,
+    onToggleActivity: (ShareTargetApp, String, Boolean) -> Unit,
 ) {
     val textFieldState = rememberTextFieldState()
     val query = textFieldState.text.toString()
+    var expandedPackages by remember { mutableStateOf(emptySet<String>()) }
 
     val pinnedSelection = remember(targets.userRefreshCount) { selected }
     val apps = targets.apps
@@ -323,10 +374,14 @@ private fun AppFilterContent(
                         (
                             query.isBlank() ||
                                 app.label.contains(query, ignoreCase = true) ||
-                                app.packageName.contains(query, ignoreCase = true)
+                                app.packageName.contains(query, ignoreCase = true) ||
+                                app.activities.any {
+                                    it.label.contains(query, ignoreCase = true) ||
+                                        it.name.contains(query, ignoreCase = true)
+                                }
                         )
                 }?.sortedWith(
-                    compareByDescending<ShareTargetApp> { it.packageName in pinnedSelection }
+                    compareByDescending<ShareTargetApp> { hasAnySelectionForPackage(it.packageName, pinnedSelection) }
                         .thenBy { it.label.lowercase() },
                 )
         }
@@ -416,10 +471,23 @@ private fun AppFilterContent(
                     }
                 } else {
                     items(visibleApps, key = { it.packageName }) { app ->
+                        val expanded = app.packageName in expandedPackages
                         AppRow(
                             app = app,
-                            checked = app.packageName in selected,
-                            onCheckedChange = { onToggle(app.packageName, it) },
+                            selected = selected,
+                            expanded = expanded,
+                            onToggleExpand = {
+                                expandedPackages =
+                                    if (expanded) {
+                                        expandedPackages - app.packageName
+                                    } else {
+                                        expandedPackages + app.packageName
+                                    }
+                            },
+                            onTogglePackage = { onTogglePackage(app.packageName, it) },
+                            onToggleActivity = { activityName, checked ->
+                                onToggleActivity(app, activityName, checked)
+                            },
                         )
                     }
                 }
@@ -496,39 +564,134 @@ private fun EmptyState(
 @Composable
 private fun AppRow(
     app: ShareTargetApp,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    selected: Set<String>,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onTogglePackage: (Boolean) -> Unit,
+    onToggleActivity: (String, Boolean) -> Unit,
 ) {
     val sizePx = with(LocalDensity.current) { IconSize.roundToPx() }
     val icon = rememberAppIcon(app.packageName, sizePx, app.user)
 
-    ListItem(
-        modifier =
-            Modifier.toggleable(
-                value = checked,
-                role = Role.Checkbox,
-                onValueChange = onCheckedChange,
-            ),
-        leadingContent = {
-            if (icon != null) {
-                Image(icon, contentDescription = null, modifier = Modifier.size(IconSize))
-            } else {
-                Icon(
-                    Icons.Outlined.Android,
-                    contentDescription = null,
-                    modifier = Modifier.size(IconSize),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    if (app.activities.size <= 1) {
+        val checked = hasAnySelectionForPackage(app.packageName, selected)
+        ListItem(
+            modifier =
+                Modifier.toggleable(
+                    value = checked,
+                    role = Role.Checkbox,
+                    onValueChange = onTogglePackage,
+                ),
+            leadingContent = { AppLeadingIcon(icon) },
+            headlineContent = {
+                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            supportingContent = {
+                Text(app.packageName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            trailingContent = {
+                Checkbox(checked = checked, onCheckedChange = null)
+            },
+        )
+        return
+    }
+
+    val activityNames = remember(app.activities) { app.activities.map { it.name } }
+    val selectedActivities = selectedActivitiesForPackage(app.packageName, activityNames, selected)
+    val toggleState =
+        when {
+            app.packageName in selected || activityNames.all { it in selectedActivities } -> ToggleableState.On
+            selectedActivities.isEmpty() -> ToggleableState.Off
+            else -> ToggleableState.Indeterminate
+        }
+
+    Column {
+        ListItem(
+            modifier = Modifier.clickable(onClick = onToggleExpand),
+            leadingContent = { AppLeadingIcon(icon) },
+            headlineContent = {
+                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            supportingContent = {
+                val summary =
+                    if (toggleState == ToggleableState.Indeterminate) {
+                        stringResource(
+                            R.string.app_filter_targets_partial,
+                            app.packageName,
+                            selectedActivities.size,
+                            app.activities.size,
+                        )
+                    } else {
+                        stringResource(
+                            R.string.app_filter_targets_count,
+                            app.packageName,
+                            app.activities.size,
+                        )
+                    }
+                Text(summary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TriStateCheckbox(
+                        state = toggleState,
+                        onClick = { onTogglePackage(toggleState == ToggleableState.Off) },
+                    )
+                }
+            },
+        )
+        AnimatedVisibility(visible = expanded) {
+            Column {
+                app.activities.forEach { activity ->
+                    val isChecked = activity.name in selectedActivities
+                    ListItem(
+                        modifier =
+                            Modifier
+                                .toggleable(
+                                    value = isChecked,
+                                    role = Role.Checkbox,
+                                    onValueChange = { onToggleActivity(activity.name, it) },
+                                ).padding(start = 56.dp),
+                        headlineContent = {
+                            Text(
+                                activity.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                activity.name.substringAfterLast('.'),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingContent = {
+                            Checkbox(checked = isChecked, onCheckedChange = null)
+                        },
+                    )
+                }
             }
-        },
-        headlineContent = {
-            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        supportingContent = {
-            Text(app.packageName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        trailingContent = {
-            Checkbox(checked = checked, onCheckedChange = null)
-        },
-    )
+        }
+    }
+}
+
+@Composable
+private fun AppLeadingIcon(icon: ImageBitmap?) {
+    if (icon != null) {
+        Image(icon, contentDescription = null, modifier = Modifier.size(IconSize))
+    } else {
+        Icon(
+            Icons.Outlined.Android,
+            contentDescription = null,
+            modifier = Modifier.size(IconSize),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

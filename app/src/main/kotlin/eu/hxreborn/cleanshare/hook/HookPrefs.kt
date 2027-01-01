@@ -23,13 +23,16 @@ import eu.hxreborn.cleanshare.util.DEFAULT_SCREENSHOT_PATTERN
 
 @Volatile internal var filteredApps: Set<String> = emptySet()
 
-internal fun isAppFiltered(packageName: String?): Boolean {
-    if (packageName == null || filteredApps.isEmpty()) return false
-    return when (appFilterMode) {
-        AppFilterMode.BLOCK -> packageName in filteredApps
-        AppFilterMode.ALLOW -> packageName !in filteredApps
-    }
-}
+internal fun isTargetFiltered(
+    packageName: String?,
+    activityName: String?,
+): Boolean =
+    eu.hxreborn.cleanshare.prefs.isTargetFiltered(
+        packageName = packageName,
+        activityName = activityName,
+        filteredTargets = filteredApps,
+        mode = appFilterMode,
+    )
 
 internal fun loadHookPrefs(prefs: SharedPreferences) {
     hideDirectShare = Prefs.HIDE_DIRECT_SHARE.read(prefs)

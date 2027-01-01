@@ -15,7 +15,7 @@ import eu.hxreborn.cleanshare.hook.deletionDelayMs
 import eu.hxreborn.cleanshare.hook.filteredApps
 import eu.hxreborn.cleanshare.hook.hideDirectShare
 import eu.hxreborn.cleanshare.hook.hideQuickShare
-import eu.hxreborn.cleanshare.hook.isAppFiltered
+import eu.hxreborn.cleanshare.hook.isTargetFiltered
 import eu.hxreborn.cleanshare.hook.loadHookPrefs
 import eu.hxreborn.cleanshare.hook.refreshCrossUserPrefs
 import eu.hxreborn.cleanshare.util.PREFS_FILE_NAME
@@ -257,7 +257,12 @@ class CleanShareModule : XposedModule() {
                             list.removeAll { it.activityInfo?.name in QUICK_SHARE_ACTIVITIES }
                         }
                         if (filteredApps.isNotEmpty() && isShareIntent(chain.args.firstOrNull())) {
-                            list.removeAll { isAppFiltered(it.activityInfo?.packageName) }
+                            list.removeAll {
+                                isTargetFiltered(
+                                    it.activityInfo?.packageName,
+                                    it.activityInfo?.name,
+                                )
+                            }
                         }
                         result
                     }

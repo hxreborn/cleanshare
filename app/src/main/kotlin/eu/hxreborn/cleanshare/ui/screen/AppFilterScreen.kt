@@ -381,8 +381,13 @@ private fun AppFilterContent(
                                 }
                         )
                 }?.sortedWith(
-                    compareByDescending<ShareTargetApp> { hasAnySelectionForPackage(it.packageName, pinnedSelection) }
-                        .thenBy { it.label.lowercase() },
+                    compareByDescending<ShareTargetApp> { app ->
+                        hasAnySelectionForPackage(
+                            app.packageName,
+                            app.activities.map { it.name },
+                            pinnedSelection,
+                        )
+                    }.thenBy { it.label.lowercase() },
                 )
         }
     val filtersActive = query.isNotBlank() || hideSystemApps
@@ -574,7 +579,8 @@ private fun AppRow(
     val icon = rememberAppIcon(app.packageName, sizePx, app.user)
 
     if (app.activities.size <= 1) {
-        val checked = hasAnySelectionForPackage(app.packageName, selected)
+        val activityNames = remember(app.activities) { app.activities.map { it.name } }
+        val checked = hasAnySelectionForPackage(app.packageName, activityNames, selected)
         ListItem(
             modifier =
                 Modifier.toggleable(

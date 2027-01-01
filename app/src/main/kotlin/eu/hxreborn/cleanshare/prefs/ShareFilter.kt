@@ -39,10 +39,12 @@ internal fun selectedActivitiesForPackage(
 
 internal fun hasAnySelectionForPackage(
     packageName: String,
+    allActivityNames: List<String>,
     filteredTargets: Set<String>,
 ): Boolean {
-    val prefix = "$packageName/"
-    return packageName in filteredTargets || filteredTargets.any { it.startsWith(prefix) }
+    if (packageName in filteredTargets) return true
+    if (allActivityNames.isEmpty()) return false
+    return allActivityNames.any { componentKey(packageName, it) in filteredTargets }
 }
 
 internal fun togglePackageSelection(

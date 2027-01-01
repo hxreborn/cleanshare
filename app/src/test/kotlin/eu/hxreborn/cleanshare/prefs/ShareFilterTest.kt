@@ -115,4 +115,20 @@ class ShareFilterTest {
         val stale = setOf(componentKey(pkg, "com.example.social.RemovedActivity"))
         assertEquals(emptySet<String>(), selectedActivitiesForPackage(pkg, allActs, stale))
     }
+
+    @Test
+    fun `single-target package ignores stale activity keys`() {
+        val singleAct = listOf(actFeed)
+        val stale = setOf(componentKey(pkg, "com.example.social.RemovedActivity"))
+        assertFalse(hasAnySelectionForPackage(pkg, singleAct, stale))
+        assertTrue(hasAnySelectionForPackage(pkg, singleAct, setOf(componentKey(pkg, actFeed))))
+        assertTrue(hasAnySelectionForPackage(pkg, singleAct, setOf(pkg)))
+    }
+
+    @Test
+    fun `cross-profile package without activities uses package-only matching`() {
+        val componentOnly = setOf(componentKey(pkg, actFeed))
+        assertFalse(hasAnySelectionForPackage(pkg, emptyList(), componentOnly))
+        assertTrue(hasAnySelectionForPackage(pkg, emptyList(), setOf(pkg)))
+    }
 }

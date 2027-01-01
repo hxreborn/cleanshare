@@ -23,12 +23,12 @@
     <string name="pref_app_filter_title">Filter apps</string>
     <string name="pref_app_filter_summary_off">Choose which apps the share sheet lists</string>
     <plurals name="pref_app_filter_summary_block">
-        <item quantity="one">%d target hidden</item>
-        <item quantity="other">%d targets hidden</item>
+        <item quantity="one">Hide · %d rule</item>
+        <item quantity="other">Hide · %d rules</item>
     </plurals>
     <plurals name="pref_app_filter_summary_allow">
-        <item quantity="one">Only %d target shown</item>
-        <item quantity="other">Only %d targets shown</item>
+        <item quantity="one">Show only · %d rule</item>
+        <item quantity="other">Show only · %d rules</item>
     </plurals>
     <string name="pref_deletion_enabled_title">Delete shared screenshots</string>
     <string name="pref_deletion_enabled_summary">Removes a screenshot after you share it</string>
